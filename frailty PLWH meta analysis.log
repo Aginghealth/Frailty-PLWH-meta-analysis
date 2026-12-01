@@ -1,0 +1,1432 @@
+--------------------------------------------------------------------------------------------------------------
+      name:  frailty_meta
+       log:  /Users/xuyuhan/Documents/Codex/2026-11-24/qi/work/branas-revision/stats/../../../outputs/12.01 Br
+> añas Revision/Analysis/Frailty meta-analysis with Branas.log
+  log type:  text
+ opened on:   1 Dec 2026, 17:48:54
+
+. 
+. foreach package in metaprop metan {
+  2.     capture which `package'
+  3.     if _rc {
+  4.         display as error "Required command missing: `package'. Install with ssc install `package'."
+  5.         log close frailty_meta
+  6.         exit 199
+  7.     }
+  8.     which `package'
+  9. }
+/Applications/Stata/ado/plus/m/metaprop.ado
+/Applications/Stata/ado/plus/m/metan.ado
+*! version 4.08  David Fisher  17jun2024
+*! version 4.08.1  David Fisher  12jul2024
+*! Current version by David Fisher
+*! Previous versions by Ross Harris and Michael Bradburn
+
+. 
+. * 1. Table 1 study data
+. * overlap = 1 marks a report replaced by another report of the same cohort.
+. * Retained cohort reports: Apornpong (HIV-NAT), Kelly (A5322), Felker (VISAGE).
+. * For Felker, Table 1 gives the n=509 prevalence sample. Table 2 gives the
+. * n=507 depression-by-frailty sample used in Pool 3.
+. * Meireles: baseline HIV group with available frailty status, 38 + 357 = 395.
+. * Iskakova: 13/100 meets 3-5 criteria. The reported 2-5 group does not
+. * identify everyone who met 1-2 criteria, so prefrail is missing.
+. * Use Allavena's 2023 issue year as in revised Table S4.
+. * Branas: 117 participants, 18 frail and 61 pre-frail (doi:10.1093/ageing/afx013).
+. * Male proportion exceeds 50% (Yamada et al. 2022, Table 1, 19.7% female).
+. * AHRQ 5/11 (moderate). The study is outside the high-quality subset.
+. input str30 study int(frail total prefrail year) byte(age55 male50) str8 design str15 region byte(highq over
+> lap)
+
+                              study     frail     total  prefrail      year     age55    male50     design    
+>        region     highq   overlap
+  1. "Zhan 2026"             114   665    .  2026  1 1 "CS"     "Asia"           1 0
+  2. "Echeverria 2026"        66   588    .  2026  1 1 "CS"     "Europe"         1 0
+  3. "Nakamura 2026"          28   325  227  2026  1 1 "CS"     "Asia"           1 0
+  4. "Iskakova 2026"          13   100    .  2026  0 1 "CS"     "Asia"           0 0
+  5. "Apornpong 2026"         13   324  153  2026  0 1 "Cohort" "Asia"           1 0
+  6. "Mbabazi 2026"           56   371  168  2026  1 1 "CS"     "Africa"         1 0
+  7. "Contreras Macías 2025" 114   729  353  2025  0 1 "CS"     "Europe"         0 0
+  8. "Ruderman 2025"          48   574  266  2025  0 1 "CS"     "North America"  1 0
+  9. "Manyara 2025"            8   223  137  2025  0 0 "CS"     "Africa"         1 0
+ 10. "Sharma 2025"           133  1001  456  2025  0 0 "CS"     "North America"  1 0
+ 11. "Wiechmann 2024"         91   670  340  2024  1 1 "CS"     "South America"  1 0
+ 12. "Zhabokritsky 2024"      73   439  274  2024  1 1 "CS"     "North America"  1 0
+ 13. "Doctor 2023"           126   699    .  2023  1 1 "CS"     "Europe"         0 0
+ 14. "Meireles 2023"          38   395    .  2023  1 1 "Cohort" "North America"  1 0
+ 15. "Allavena 2023"          64   474  300  2023  1 1 "Cohort" "Europe"         1 0
+ 16. "Sangarlangkarn 2022"    28   324  176  2022  . 1 "CS"     "Asia"           0 1
+ 17. "Araujo 2021"            12   197  100  2021  0 1 "CS"     "South America"  0 0
+ 18. "Lellouche 2021"         11   192  110  2021  1 1 "CS"     "Europe"         1 0
+ 19. "Felker 2021"            41   509  297  2021  1 1 "CS"     "Europe"         1 0
+ 20. "Kelly 2019"             62  1016  390  2019  0 1 "Cohort" "North America"  1 0
+ 21. "Hawkins 2018"           32   199   97  2018  1 1 "CS"     "North America"  1 0
+ 22. "Paul 2018"              21   122   54  2018  1 1 "CS"     "North America"  0 0
+ 23. "Petit 2018"             32   502  291  2018  1 1 "CS"     "Europe"         1 1
+ 24. "Tassiopoulos 2017"      59   967  373  2017  0 1 "Cohort" "North America"  1 1
+ 25. "Ding 2017"              21   345   97  2017  0 1 "CS"     "Asia"           1 0
+ 26. "Brañas 2017"            18   117   61  2017  1 1 "CS"     "Europe"         0 0
+ 27. end
+
+. 
+. isid study
+
+. assert _N == 26
+
+. assert !missing(total) & total > 0 & inlist(overlap, 0, 1)
+
+. assert inrange(frail, 0, total) if !missing(frail)
+
+. assert inrange(prefrail, 0, total) if !missing(prefrail)
+
+. assert frail + prefrail <= total if !missing(frail, prefrail)
+
+. assert frail == 38 & total == 395 if study == "Meireles 2023"
+
+. assert frail == 13 & total == 100 & missing(prefrail) if study == "Iskakova 2026"
+
+. 
+. generate byte use_frail = overlap == 0 & !missing(frail)
+
+. generate byte use_prefrail = overlap == 0 & !missing(prefrail)
+
+. quietly count if use_frail
+
+. assert r(N) == 23
+
+. quietly count if use_prefrail
+
+. assert r(N) == 18
+
+. 
+. generate int negyear = -year
+
+. * Original manuscript cutoffs: publication year >2020 and sample size >=200.
+. generate byte yr20 = year > 2020 if !missing(year)
+
+. generate byte size200 = total >= 200 if !missing(total)
+
+. label define age_group 0 "<55" 1 ">=55"
+
+. label define male_group 0 "<=50%" 1 ">50%"
+
+. label define year_group 0 "<=2020" 1 ">2020"
+
+. label define size_group 0 "<200" 1 ">=200"
+
+. label values age55 age_group
+
+. label values male50 male_group
+
+. label values yr20 year_group
+
+. label values size200 size_group
+
+. 
+. * 2-3. Main prevalence forests (Figures 2 and 3).
+. * Fit the existing model on proportions. Convert estimates and CIs to
+. * percentages only in the temporary dataset passed to forestplot.
+. foreach outcome in frail prefrail {
+  2.     preserve
+  3.     keep if use_`outcome'
+  4.     sort negyear study
+  5.     metaprop `outcome' total, random ftt nograph nowarning label(namevar=study)
+  6. 
+.     local k_`outcome' = r(df) + 1
+  7.     local p_`outcome' = r(ES)
+  8.     local lo_`outcome' = r(ci_low)
+  9.     local hi_`outcome' = r(ci_upp)
+ 10.     local q = r(het)
+ 11.     local qp_`outcome' = r(p_het)
+ 12.     local tau2_`outcome' = r(tau2)
+ 13.     local df_`outcome' = r(df)
+ 14.     local i2_`outcome' = 100 * max(0, (`q' - r(df)) / `q')
+ 15.     local p_q = r(p_het)
+ 16.     local i2 : display %5.2f (100 * max(0, (`q' - r(df)) / `q'))
+ 17.     local formatted_p : display %5.3f `p_q'
+ 18.     local p_label "p = `formatted_p'"
+ 19.     if `p_q' < .001 local p_label "p < 0.001"
+ 20. 
+.     local expected = cond("`outcome'" == "frail", 23, 18)
+ 21.     assert _N == `expected' & `k_`outcome'' == `expected'
+ 22.     assert !missing(`q', `p_q')
+ 23.     assert !missing(_ES, _LCI, _UCI, _WT)
+ 24.     label variable _WT "Weight (%)"
+ 25.     format _WT %6.2f
+ 26. 
+.     generate double prevalence = 100 * _ES
+ 27.     generate double lower_ci = 100 * _LCI
+ 28.     generate double upper_ci = 100 * _UCI
+ 29.     generate byte plot_row = 1
+ 30.     generate str80 plot_label = study
+ 31.     label variable plot_label "Study"
+ 32.     format plot_label %-40s
+ 33. 
+.     quietly set obs `=`expected' + 1'
+ 34.     quietly replace prevalence = 100 * `p_`outcome'' in l
+ 35.     quietly replace lower_ci = 100 * `lo_`outcome'' in l
+ 36.     quietly replace upper_ci = 100 * `hi_`outcome'' in l
+ 37.     quietly replace _WT = 100 in l
+ 38.     quietly replace plot_row = 5 in l
+ 39.     quietly replace plot_label = "Overall (I{sup:2} = `i2'%, `p_label')" in l
+ 40. 
+.     local axis_title "Frailty prevalence (%)"
+ 41.     local axis_ticks "0(10)50"
+ 42.     local graph_file "Fig.2.pdf"
+ 43.     if "`outcome'" == "prefrail" {
+ 44.         local axis_title "Pre-frailty prevalence (%)"
+ 45.         local axis_ticks "0(20)100"
+ 46.         local graph_file "Fig.3.pdf"
+ 47.     }
+ 48. 
+.     forestplot prevalence lower_ci upper_ci, labels(plot_label) use(plot_row) wgt(_WT) ///
+>         nonull xlabel(`axis_ticks') effect("Prevalence (%)") dp(2) noadjust ///
+>         xtitle("`axis_title'", size(medsmall)) scheme(s1mono) xsize(8) ysize(7) plotregion(style(none)) ///
+>         graphregion(color(white))
+ 49.     graph export `"`figure_dir'/`graph_file'"', as(pdf) replace
+ 50.     restore
+ 51. }
+(3 observations deleted)
+
+           Study     |     ES    [95% Conf. Interval]     % Weight
+---------------------+---------------------------------------------------
+Apornpong 2026       |      0.04        0.02         0.07    4.36
+Echeverria 2026      |      0.11        0.09         0.14    4.65
+Iskakova 2026        |      0.13        0.08         0.21    3.34
+Mbabazi 2026         |      0.15        0.12         0.19    4.44
+Nakamura 2026        |      0.09        0.06         0.12    4.37
+Zhan 2026            |      0.17        0.14         0.20    4.69
+Contreras Macías 20  |      0.16        0.13         0.18    4.72
+Manyara 2025         |      0.04        0.02         0.07    4.11
+Ruderman 2025        |      0.08        0.06         0.11    4.64
+Sharma 2025          |      0.13        0.11         0.16    4.81
+Wiechmann 2024       |      0.14        0.11         0.16    4.70
+Zhabokritsky 2024    |      0.17        0.13         0.20    4.53
+Allavena 2023        |      0.14        0.11         0.17    4.56
+Doctor 2023          |      0.18        0.15         0.21    4.71
+Meireles 2023        |      0.10        0.07         0.13    4.47
+Araujo 2021          |      0.06        0.04         0.10    4.01
+Felker 2021          |      0.08        0.06         0.11    4.59
+Lellouche 2021       |      0.06        0.03         0.10    3.99
+Kelly 2019           |      0.06        0.05         0.08    4.81
+Hawkins 2018         |      0.16        0.12         0.22    4.02
+Paul 2018            |      0.17        0.12         0.25    3.56
+Brañas 2017          |      0.15        0.10         0.23    3.52
+Ding 2017            |      0.06        0.04         0.09    4.40
+---------------------+---------------------------------------------------
+Random pooled  ES    |      0.11        0.09         0.13  100.00
+---------------------+---------------------------------------------------
+
+  Heterogeneity chi^2 =     210.35 (d.f. = 22) p =       0.00
+  I^2 (variation in ES attributable to heterogeneity) =     89.54%
+  Estimate of between-study variance Tau^2 =       0.02
+
+  Test of ES=0 : z=      19.76 p =       0.00
+file ../../../outputs/12.01 Brañas Revision/Figures/Fig.2.pdf saved as PDF format
+(8 observations deleted)
+
+           Study     |     ES    [95% Conf. Interval]     % Weight
+---------------------+---------------------------------------------------
+Apornpong 2026       |      0.47        0.42         0.53    5.58
+Mbabazi 2026         |      0.45        0.40         0.50    5.64
+Nakamura 2026        |      0.70        0.65         0.75    5.58
+Contreras Macías 20  |      0.48        0.45         0.52    5.83
+Manyara 2025         |      0.61        0.55         0.68    5.40
+Ruderman 2025        |      0.46        0.42         0.50    5.77
+Sharma 2025          |      0.46        0.42         0.49    5.88
+Wiechmann 2024       |      0.51        0.47         0.55    5.81
+Zhabokritsky 2024    |      0.62        0.58         0.67    5.70
+Allavena 2023        |      0.63        0.59         0.68    5.72
+Araujo 2021          |      0.51        0.44         0.58    5.32
+Felker 2021          |      0.58        0.54         0.63    5.74
+Lellouche 2021       |      0.57        0.50         0.64    5.31
+Kelly 2019           |      0.38        0.35         0.41    5.89
+Hawkins 2018         |      0.49        0.42         0.56    5.33
+Paul 2018            |      0.44        0.36         0.53    4.96
+Brañas 2017          |      0.52        0.43         0.61    4.93
+Ding 2017            |      0.28        0.24         0.33    5.61
+---------------------+---------------------------------------------------
+Random pooled  ES    |      0.51        0.46         0.56  100.00
+---------------------+---------------------------------------------------
+
+  Heterogeneity chi^2 =     289.55 (d.f. = 17) p =       0.00
+  I^2 (variation in ES attributable to heterogeneity) =     94.13%
+  Estimate of between-study variance Tau^2 =       0.04
+
+  Test of ES=0 : z=      32.14 p =       0.00
+file ../../../outputs/12.01 Brañas Revision/Figures/Fig.3.pdf saved as PDF format
+
+. 
+. * Subgroup tests, prediction intervals, Egger tests, and sensitivity analyses.
+. * All strata are defined as in Tables 2 and 3. The subgroup test compares
+. * random-effects estimates on the Freeman-Tukey scale.
+. foreach outcome in frail prefrail {
+  2.     preserve
+  3.     keep if use_`outcome'
+  4.     quietly summarize total
+  5.     local patients = r(sum)
+  6.     quietly summarize `outcome'
+  7.     local events = r(sum)
+  8.     generate double raw_prop = `outcome' / total
+  9.     generate double raw_se = sqrt(raw_prop * (1 - raw_prop) / total)
+ 10.     quietly summarize raw_prop
+ 11.     local raw_min = r(min)
+ 12.     local raw_max = r(max)
+ 13.     assert raw_se > 0 & !missing(raw_se)
+ 14.     meta esize `outcome' total, esize(ftukeyprop) random(dlaird) studylabel(study)
+ 15. 
+.     display as result "PREVALENCE|`outcome'"
+ 16.     meta summarize, random(dlaird) predinterval(95) transform(invftukey) cformat(%9.6f) nostudies
+ 17.     display as result "PREVALENCE_DATA|`outcome'|`k_`outcome''|`patients'|`events'" ///
+>         "|" %12.10f `p_`outcome'' "|" %12.10f `lo_`outcome'' "|" %12.10f `hi_`outcome'' ///
+>         "|" %12.10f r(pi_lb) "|" %12.10f r(pi_ub) "|" %12.10f `tau2_`outcome'' ///
+>         "|" %12.8f `i2_`outcome'' "|" %12.8g `qp_`outcome'' ///
+>         "|" %12.10f `raw_min' "|" %12.10f `raw_max'
+ 18. 
+.     foreach subgroup in age55 male50 yr20 design region size200 {
+ 19.         display as result "SUBGROUP|`outcome'|`subgroup'"
+ 20.         meta summarize if !missing(`subgroup'), random(dlaird) subgroup(`subgroup') ///
+>             transform(invftukey) cformat(%9.6f) nostudies
+ 21.         matrix subgroup_stats = r(hetgroup)
+ 22.         local n_groups = r(df_Q_b) + 1
+ 23.         display as result "BETWEEN|`outcome'|`subgroup'|" ///
+>             %12.8f r(Q_b) "|" %2.0f r(df_Q_b) "|" %12.10f r(p_Q_b)
+ 24.         forvalues group_index = 1/`n_groups' {
+ 25.             display as result "WITHIN|`outcome'|`subgroup'|`group_index'|" ///
+>                 %4.0f (subgroup_stats[`group_index', 1] + 1) "|" ///
+>                 %12.8g subgroup_stats[`group_index', 3] "|" ///
+>                 %12.8f subgroup_stats[`group_index', 5]
+ 26.         }
+ 27.     }
+ 28. 
+.     display as result "HIGH_QUALITY|`outcome'"
+ 29.     meta summarize if highq == 1, transform(invftukey) cformat(%9.6f) nostudies
+ 30. 
+.     display as result "LEAVE_ONE_OUT|`outcome'"
+ 31.     meta summarize, leaveoneout transform(invftukey) cformat(%9.6f)
+ 32. 
+.     display as result "EGGER_TRANSFORMED|`outcome'"
+ 33.     meta bias, egger
+ 34.     display as result "EGGER_P|`outcome'|transformed|" %12.10f r(p)
+ 35.     local outcome_word "Frailty"
+ 36.     local funnel_file "Supplementary Figure 1.pdf"
+ 37.     if "`outcome'" == "prefrail" {
+ 38.         local outcome_word "Pre-frailty"
+ 39.         local funnel_file "Supplementary Figure 2.pdf"
+ 40.     }
+ 41.     meta funnelplot, random(dlaird) metric(se) scheme(s1mono) ///
+>         graphregion(color(white)) xtitle("`outcome_word' prevalence (Freeman-Tukey scale)") ///
+>         ytitle("Standard error")
+ 42.     graph export `"`figure_dir'/`funnel_file'"', as(pdf) replace
+ 43. 
+.     display as result "EGGER_RAW|`outcome'"
+ 44.     meta clear
+ 45.     quietly meta set raw_prop raw_se, random(dlaird) studylabel(study)
+ 46.     meta bias, egger
+ 47.     display as result "EGGER_P|`outcome'|raw|" %12.10f r(p)
+ 48.     restore
+ 49. }
+(3 observations deleted)
+
+Meta-analysis setting information
+
+ Study information
+    No. of studies: 23
+       Study label: study
+        Study size: _meta_studysize
+      Summary data: frail total
+
+       Effect size
+              Type: ftukeyprop
+             Label: Freeman–Tukey's p
+          Variable: _meta_es
+
+         Precision
+         Std. err.: _meta_se
+                CI: [_meta_cil, _meta_ciu]
+          CI level: 95%
+
+  Model and method
+             Model: Random effects
+            Method: DerSimonian–Laird
+PREVALENCE|frail
+
+  Effect-size label: Freeman–Tukey's p
+        Effect size: _meta_es
+          Std. err.: _meta_se
+        Study label: study
+
+Meta-analysis summary                               Number of studies =     23
+Random-effects model                                Heterogeneity:
+Method: DerSimonian–Laird                                       tau2 =  0.0194
+                                                              I2 (%) =   89.54
+                                                                  H2 =    9.56
+
+         f(@): invftukey
+------------------------------------------------------------------------------
+             |  Proportion    Std. err.     z    P>|z|    [95% conf. interval]
+-------------+----------------------------------------------------------------
+    f(theta) |    0.109226           .   19.76   0.000    0.090644    0.129283
+------------------------------------------------------------------------------
+95% prediction interval for f(theta): [ 0.034, 0.218]
+
+Test of homogeneity: Q = chi2(22) = 210.35                   Prob > Q = 0.0000
+PREVALENCE_DATA|frail|23|10274|1203|0.1092258821|0.0906443531|0.1292825486|0.0342322508|0.2184915372|0.0194397
+> 680| 89.54143283| 1.05828e-32|0.0358744395|0.1802575107
+SUBGROUP|frail|age55
+
+  Effect-size label: Freeman–Tukey's p
+        Effect size: _meta_es
+          Std. err.: _meta_se
+        Study label: study
+
+Subgroup meta-analysis summary                      Number of studies =     23
+Random-effects model
+Method: DerSimonian–Laird 
+Group: age55
+
+------------------------------------------------------------------------------
+             |  Proportion    Std. err.     z    P>|z|    [95% conf. interval]
+-------------+----------------------------------------------------------------
+         <55 |    0.080303           .    9.79   0.000    0.053946    0.111234
+        >=55 |    0.129831           .   21.72   0.000    0.109686    0.151380
+-------------+----------------------------------------------------------------
+     Overall |    0.109226           .   19.76   0.000    0.090644    0.129283
+------------------------------------------------------------------------------
+
+Heterogeneity summary
+-----------------------------------------------------------------------------
+         Group |      df          Q   P > Q        tau2       % I2         H2
+---------------+-------------------------------------------------------------
+           <55 |       8      93.09   0.000    0.022395      91.41      11.64
+          >=55 |      13      69.60   0.000    0.010745      81.32       5.35
+---------------+-------------------------------------------------------------
+       Overall |      22     210.35   0.000    0.019440      89.54       9.56
+-----------------------------------------------------------------------------
+Test of group differences: Q_b = chi2(1) = 6.79            Prob > Q_b = 0.009
+BETWEEN|frail|age55|  6.78589931| 1|0.0091880729
+WITHIN|frail|age55|1|   9| 1.09373e-16| 91.40643868
+WITHIN|frail|age55|2|  14| 9.50728e-10| 81.32198374
+SUBGROUP|frail|male50
+
+  Effect-size label: Freeman–Tukey's p
+        Effect size: _meta_es
+          Std. err.: _meta_se
+        Study label: study
+
+Subgroup meta-analysis summary                      Number of studies =     23
+Random-effects model
+Method: DerSimonian–Laird 
+Group: male50
+
+------------------------------------------------------------------------------
+             |  Proportion    Std. err.     z    P>|z|    [95% conf. interval]
+-------------+----------------------------------------------------------------
+       <=50% |    0.079124           .    2.94   0.003    0.011460    0.197303
+        >50% |    0.112127           .   19.03   0.000    0.092358    0.133520
+-------------+----------------------------------------------------------------
+     Overall |    0.109226           .   19.76   0.000    0.090644    0.129283
+------------------------------------------------------------------------------
+
+Heterogeneity summary
+-----------------------------------------------------------------------------
+         Group |      df          Q   P > Q        tau2       % I2         H2
+---------------+-------------------------------------------------------------
+         <=50% |       1      23.07   0.000    0.060401      95.67      23.07
+          >50% |      20     187.23   0.000    0.019675      89.32       9.36
+---------------+-------------------------------------------------------------
+       Overall |      22     210.35   0.000    0.019440      89.54       9.56
+-----------------------------------------------------------------------------
+Test of group differences: Q_b = chi2(1) = 0.39            Prob > Q_b = 0.533
+BETWEEN|frail|male50|  0.38864321| 1|0.5330134529
+WITHIN|frail|male50|1|   2| 1.55952e-06| 95.66596099
+WITHIN|frail|male50|2|  21| 3.71314e-29| 89.31780385
+SUBGROUP|frail|yr20
+
+  Effect-size label: Freeman–Tukey's p
+        Effect size: _meta_es
+          Std. err.: _meta_se
+        Study label: study
+
+Subgroup meta-analysis summary                      Number of studies =     23
+Random-effects model
+Method: DerSimonian–Laird 
+Group: yr20
+
+------------------------------------------------------------------------------
+             |  Proportion    Std. err.     z    P>|z|    [95% conf. interval]
+-------------+----------------------------------------------------------------
+      <=2020 |    0.112296           .    7.47   0.000    0.065761    0.169012
+       >2020 |    0.109108           .   18.96   0.000    0.089705    0.130132
+-------------+----------------------------------------------------------------
+     Overall |    0.109226           .   19.76   0.000    0.090644    0.129283
+------------------------------------------------------------------------------
+
+Heterogeneity summary
+-----------------------------------------------------------------------------
+         Group |      df          Q   P > Q        tau2       % I2         H2
+---------------+-------------------------------------------------------------
+        <=2020 |       4      37.01   0.000    0.029375      89.19       9.25
+         >2020 |      17     148.96   0.000    0.016694      88.59       8.76
+---------------+-------------------------------------------------------------
+       Overall |      22     210.35   0.000    0.019440      89.54       9.56
+-----------------------------------------------------------------------------
+Test of group differences: Q_b = chi2(1) = 0.02            Prob > Q_b = 0.886
+BETWEEN|frail|yr20|  0.02042330| 1|0.8863611751
+WITHIN|frail|yr20|1|   5| 1.79661e-07| 89.19079602
+WITHIN|frail|yr20|2|  18| 3.90209e-23| 88.58791029
+SUBGROUP|frail|design
+
+  Effect-size label: Freeman–Tukey's p
+        Effect size: _meta_es
+          Std. err.: _meta_se
+        Study label: study
+
+Subgroup meta-analysis summary                      Number of studies =     23
+Random-effects model
+Method: DerSimonian–Laird 
+Group: design
+
+------------------------------------------------------------------------------
+             |  Proportion    Std. err.     z    P>|z|    [95% conf. interval]
+-------------+----------------------------------------------------------------
+          CS |    0.116483           .   20.14   0.000    0.097067    0.137389
+      Cohort |    0.079657           .    7.40   0.000    0.045677    0.121882
+-------------+----------------------------------------------------------------
+     Overall |    0.109226           .   19.76   0.000    0.090644    0.129283
+------------------------------------------------------------------------------
+
+Heterogeneity summary
+-----------------------------------------------------------------------------
+         Group |      df          Q   P > Q        tau2       % I2         H2
+---------------+-------------------------------------------------------------
+            CS |      18     137.10   0.000    0.015873      86.87       7.62
+        Cohort |       3      30.89   0.000    0.018309      90.29      10.30
+---------------+-------------------------------------------------------------
+       Overall |      22     210.35   0.000    0.019440      89.54       9.56
+-----------------------------------------------------------------------------
+Test of group differences: Q_b = chi2(1) = 2.56            Prob > Q_b = 0.109
+BETWEEN|frail|design|  2.56442374| 1|0.1092923765
+WITHIN|frail|design|1|  19| 2.31841e-20| 86.87061927
+WITHIN|frail|design|2|   4| 8.95296e-07| 90.28906965
+SUBGROUP|frail|region
+
+  Effect-size label: Freeman–Tukey's p
+        Effect size: _meta_es
+          Std. err.: _meta_se
+        Study label: study
+
+Subgroup meta-analysis summary                      Number of studies =     23
+Random-effects model
+Method: DerSimonian–Laird 
+Group: region
+
+------------------------------------------------------------------------------
+             |  Proportion    Std. err.     z    P>|z|    [95% conf. interval]
+-------------+----------------------------------------------------------------
+      Africa |    0.085427           .    2.64   0.008    0.008087    0.228451
+        Asia |    0.091918           .    6.00   0.000    0.045685    0.151676
+      Europe |    0.122763           .   13.42   0.000    0.092562    0.156500
+North Amer~a |    0.118450           .   11.77   0.000    0.085496    0.155876
+South Amer~a |    0.097445           .    4.69   0.000    0.037223    0.181367
+-------------+----------------------------------------------------------------
+     Overall |    0.109226           .   19.76   0.000    0.090644    0.129283
+------------------------------------------------------------------------------
+
+Heterogeneity summary
+-----------------------------------------------------------------------------
+         Group |      df          Q   P > Q        tau2       % I2         H2
+---------------+-------------------------------------------------------------
+        Africa |       1      23.31   0.000    0.079939      95.71      23.31
+          Asia |       4      55.77   0.000    0.039321      92.83      13.94
+        Europe |       6      44.91   0.000    0.014217      86.64       7.48
+ North America |       6      61.76   0.000    0.018520      90.28      10.29
+ South America |       1       9.43   0.002    0.027621      89.39       9.43
+---------------+-------------------------------------------------------------
+       Overall |      22     210.35   0.000    0.019440      89.54       9.56
+-----------------------------------------------------------------------------
+Test of group differences: Q_b = chi2(4) = 1.33            Prob > Q_b = 0.856
+BETWEEN|frail|region|  1.33327865| 4|0.8557045574
+WITHIN|frail|region|1|   2| 1.37854e-06| 95.71006505
+WITHIN|frail|region|2|   5| 2.23892e-11| 92.82788922
+WITHIN|frail|region|3|   7| 4.87914e-08| 86.63965249
+WITHIN|frail|region|4|   7| 1.97749e-11| 90.28443724
+WITHIN|frail|region|5|   2| .0021372761| 89.39300315
+SUBGROUP|frail|size200
+
+  Effect-size label: Freeman–Tukey's p
+        Effect size: _meta_es
+          Std. err.: _meta_se
+        Study label: study
+
+Subgroup meta-analysis summary                      Number of studies =     23
+Random-effects model
+Method: DerSimonian–Laird 
+Group: size200
+
+------------------------------------------------------------------------------
+             |  Proportion    Std. err.     z    P>|z|    [95% conf. interval]
+-------------+----------------------------------------------------------------
+        <200 |    0.116236           .    8.58   0.000    0.074074    0.166095
+       >=200 |    0.107435           .   17.48   0.000    0.086621    0.130172
+-------------+----------------------------------------------------------------
+     Overall |    0.109226           .   19.76   0.000    0.090644    0.129283
+------------------------------------------------------------------------------
+
+Heterogeneity summary
+-----------------------------------------------------------------------------
+         Group |      df          Q   P > Q        tau2       % I2         H2
+---------------+-------------------------------------------------------------
+          <200 |       5      23.70   0.000    0.024491      78.90       4.74
+         >=200 |      16     186.64   0.000    0.019577      91.43      11.67
+---------------+-------------------------------------------------------------
+       Overall |      22     210.35   0.000    0.019440      89.54       9.56
+-----------------------------------------------------------------------------
+Test of group differences: Q_b = chi2(1) = 0.17            Prob > Q_b = 0.678
+BETWEEN|frail|size200|  0.17223724| 1|0.6781311093
+WITHIN|frail|size200|1|   6| .0002478469| 78.90345375
+WITHIN|frail|size200|2|  17| 3.90963e-31| 91.42742928
+HIGH_QUALITY|frail
+
+  Effect-size label: Freeman–Tukey's p
+        Effect size: _meta_es
+          Std. err.: _meta_se
+        Study label: study
+
+Meta-analysis summary                               Number of studies =     17
+Random-effects model                                Heterogeneity:
+Method: DerSimonian–Laird                                       tau2 =  0.0180
+                                                              I2 (%) =   89.67
+                                                                  H2 =    9.68
+
+         f(@): invftukey
+------------------------------------------------------------------------------
+             |  Proportion    Std. err.     z    P>|z|    [95% conf. interval]
+-------------+----------------------------------------------------------------
+    f(theta) |    0.100364           .   17.20   0.000    0.080705    0.121875
+------------------------------------------------------------------------------
+Test of homogeneity: Q = chi2(16) = 154.93                   Prob > Q = 0.0000
+LEAVE_ONE_OUT|frail
+
+  Effect-size label: Freeman–Tukey's p
+        Effect size: _meta_es
+          Std. err.: _meta_se
+        Study label: study
+
+Leave-one-out meta-analysis summary       Number of studies =     23
+Random-effects model
+Method: DerSimonian–Laird 
+
+--------------------------------------------------------------------
+        Omitted study |  Proportion    [95% conf. interval]  p-value
+----------------------+---------------------------------------------
+            Zhan 2026 |    0.106459    0.087926    0.126506    0.000
+      Echeverria 2026 |    0.109077    0.089530    0.130266    0.000
+        Nakamura 2026 |    0.110335    0.091051    0.131192    0.000
+        Iskakova 2026 |    0.108572    0.089638    0.129053    0.000
+       Apornpong 2026 |    0.113097    0.094643    0.132943    0.000
+         Mbabazi 2026 |    0.107424    0.088424    0.128001    0.000
+Contreras Macías 2025 |    0.107071    0.088108    0.127610    0.000
+        Ruderman 2025 |    0.110551    0.091157    0.131533    0.000
+         Manyara 2025 |    0.113118    0.094506    0.133148    0.000
+          Sharma 2025 |    0.108085    0.088432    0.129417    0.000
+       Wiechmann 2024 |    0.107977    0.088591    0.128998    0.000
+    Zhabokritsky 2024 |    0.106769    0.088015    0.127069    0.000
+          Doctor 2023 |    0.106087    0.087886    0.125753    0.000
+        Meireles 2023 |    0.109852    0.090475    0.130826    0.000
+        Allavena 2023 |    0.108048    0.088784    0.128924    0.000
+          Araujo 2021 |    0.111499    0.092442    0.132072    0.000
+       Lellouche 2021 |    0.111683    0.092658    0.132216    0.000
+          Felker 2021 |    0.110706    0.091381    0.131604    0.000
+           Kelly 2019 |    0.112058    0.093763    0.131735    0.000
+         Hawkins 2018 |    0.107259    0.088429    0.127642    0.000
+            Paul 2018 |    0.107174    0.088453    0.127431    0.000
+            Ding 2017 |    0.111752    0.092755    0.132250    0.000
+          Brañas 2017 |    0.107756    0.088918    0.128140    0.000
+----------------------+---------------------------------------------
+           Proportion |    0.109226    0.090644    0.129283    0.000
+--------------------------------------------------------------------
+EGGER_TRANSFORMED|frail
+
+  Effect-size label: Freeman–Tukey's p
+        Effect size: _meta_es
+          Std. err.: _meta_se
+
+Regression-based Egger test for small-study effects
+Random-effects model
+Method: DerSimonian–Laird
+
+H0: beta1 = 0; no small-study effects
+            beta1 =     -0.31
+      SE of beta1 =     1.736
+                z =     -0.18
+       Prob > |z| =    0.8564
+EGGER_P|frail|transformed|0.8564242150
+
+  Effect-size label: Freeman–Tukey's p
+        Effect size: _meta_es
+          Std. err.: _meta_se
+              Model: Random effects
+             Method: DerSimonian–Laird
+file ../../../outputs/12.01 Brañas Revision/Figures/Supplementary Figure 1.pdf saved as PDF format
+EGGER_RAW|frail
+
+  Effect-size label: Effect size
+        Effect size: raw_prop
+          Std. err.: raw_se
+
+Regression-based Egger test for small-study effects
+Random-effects model
+Method: DerSimonian–Laird
+
+H0: beta1 = 0; no small-study effects
+            beta1 =      3.19
+      SE of beta1 =     1.387
+                z =      2.30
+       Prob > |z| =    0.0213
+EGGER_P|frail|raw|0.0213355714
+(8 observations deleted)
+
+Meta-analysis setting information
+
+ Study information
+    No. of studies: 18
+       Study label: study
+        Study size: _meta_studysize
+      Summary data: prefrail total
+
+       Effect size
+              Type: ftukeyprop
+             Label: Freeman–Tukey's p
+          Variable: _meta_es
+
+         Precision
+         Std. err.: _meta_se
+                CI: [_meta_cil, _meta_ciu]
+          CI level: 95%
+
+  Model and method
+             Model: Random effects
+            Method: DerSimonian–Laird
+PREVALENCE|prefrail
+
+  Effect-size label: Freeman–Tukey's p
+        Effect size: _meta_es
+          Std. err.: _meta_se
+        Study label: study
+
+Meta-analysis summary                               Number of studies =     18
+Random-effects model                                Heterogeneity:
+Method: DerSimonian–Laird                                       tau2 =  0.0377
+                                                              I2 (%) =   94.13
+                                                                  H2 =   17.03
+
+         f(@): invftukey
+------------------------------------------------------------------------------
+             |  Proportion    Std. err.     z    P>|z|    [95% conf. interval]
+-------------+----------------------------------------------------------------
+    f(theta) |    0.510048           .   32.14   0.000    0.463187    0.556822
+------------------------------------------------------------------------------
+95% prediction interval for f(theta): [ 0.303, 0.715]
+
+Test of homogeneity: Q = chi2(17) = 289.55                   Prob > Q = 0.0000
+PREVALENCE_DATA|prefrail|18|7827|3880|0.5100481445|0.4631867691|0.5568217883|0.3029723138|0.7153475290|0.03765
+> 73004| 94.12877379| 1.60854e-51|0.2811594203|0.6984615385
+SUBGROUP|prefrail|age55
+
+  Effect-size label: Freeman–Tukey's p
+        Effect size: _meta_es
+          Std. err.: _meta_se
+        Study label: study
+
+Subgroup meta-analysis summary                      Number of studies =     18
+Random-effects model
+Method: DerSimonian–Laird 
+Group: age55
+
+------------------------------------------------------------------------------
+             |  Proportion    Std. err.     z    P>|z|    [95% conf. interval]
+-------------+----------------------------------------------------------------
+         <55 |    0.454713           .   25.37   0.000    0.399967    0.510011
+        >=55 |    0.556092           .   30.51   0.000    0.503994    0.607584
+-------------+----------------------------------------------------------------
+     Overall |    0.510048           .   32.14   0.000    0.463187    0.556822
+------------------------------------------------------------------------------
+
+Heterogeneity summary
+-----------------------------------------------------------------------------
+         Group |      df          Q   P > Q        tau2       % I2         H2
+---------------+-------------------------------------------------------------
+           <55 |       7      91.41   0.000    0.022906      92.34      13.06
+          >=55 |       9      81.72   0.000    0.024310      88.99       9.08
+---------------+-------------------------------------------------------------
+       Overall |      17     289.55   0.000    0.037657      94.13      17.03
+-----------------------------------------------------------------------------
+Test of group differences: Q_b = chi2(1) = 6.84            Prob > Q_b = 0.009
+BETWEEN|prefrail|age55|  6.83984131| 1|0.0089146758
+WITHIN|prefrail|age55|1|   8| 6.34780e-17| 92.34225781
+WITHIN|prefrail|age55|2|  10| 7.34267e-14| 88.98721470
+SUBGROUP|prefrail|male50
+
+  Effect-size label: Freeman–Tukey's p
+        Effect size: _meta_es
+          Std. err.: _meta_se
+        Study label: study
+
+Subgroup meta-analysis summary                      Number of studies =     18
+Random-effects model
+Method: DerSimonian–Laird 
+Group: male50
+
+------------------------------------------------------------------------------
+             |  Proportion    Std. err.     z    P>|z|    [95% conf. interval]
+-------------+----------------------------------------------------------------
+       <=50% |    0.532528           .    9.94   0.000    0.377344    0.684569
+        >50% |    0.507279           .   28.63   0.000    0.454904    0.559574
+-------------+----------------------------------------------------------------
+     Overall |    0.510048           .   32.14   0.000    0.463187    0.556822
+------------------------------------------------------------------------------
+
+Heterogeneity summary
+-----------------------------------------------------------------------------
+         Group |      df          Q   P > Q        tau2       % I2         H2
+---------------+-------------------------------------------------------------
+         <=50% |       1      18.55   0.000    0.048028      94.61      18.55
+          >50% |      15     270.28   0.000    0.042119      94.45      18.02
+---------------+-------------------------------------------------------------
+       Overall |      17     289.55   0.000    0.037657      94.13      17.03
+-----------------------------------------------------------------------------
+Test of group differences: Q_b = chi2(1) = 0.09            Prob > Q_b = 0.764
+BETWEEN|prefrail|male50|  0.09015007| 1|0.7639864543
+WITHIN|prefrail|male50|1|   2| .0000165373| 94.60960562
+WITHIN|prefrail|male50|2|  16| 8.09519e-49| 94.45024144
+SUBGROUP|prefrail|yr20
+
+  Effect-size label: Freeman–Tukey's p
+        Effect size: _meta_es
+          Std. err.: _meta_se
+        Study label: study
+
+Subgroup meta-analysis summary                      Number of studies =     18
+Random-effects model
+Method: DerSimonian–Laird 
+Group: yr20
+
+------------------------------------------------------------------------------
+             |  Proportion    Std. err.     z    P>|z|    [95% conf. interval]
+-------------+----------------------------------------------------------------
+      <=2020 |    0.416398           .   16.38   0.000    0.338794    0.496122
+       >2020 |    0.543378           .   35.47   0.000    0.498966    0.587450
+-------------+----------------------------------------------------------------
+     Overall |    0.510048           .   32.14   0.000    0.463187    0.556822
+------------------------------------------------------------------------------
+
+Heterogeneity summary
+-----------------------------------------------------------------------------
+         Group |      df          Q   P > Q        tau2       % I2         H2
+---------------+-------------------------------------------------------------
+        <=2020 |       4      35.71   0.000    0.028224      88.80       8.93
+         >2020 |      12     142.78   0.000    0.023953      91.60      11.90
+---------------+-------------------------------------------------------------
+       Overall |      17     289.55   0.000    0.037657      94.13      17.03
+-----------------------------------------------------------------------------
+Test of group differences: Q_b = chi2(1) = 7.43            Prob > Q_b = 0.006
+BETWEEN|prefrail|yr20|  7.43312608| 1|0.0064034008
+WITHIN|prefrail|yr20|1|   5| 3.31593e-07| 88.79940898
+WITHIN|prefrail|yr20|2|  13| 1.64603e-24| 91.59526993
+SUBGROUP|prefrail|design
+
+  Effect-size label: Freeman–Tukey's p
+        Effect size: _meta_es
+          Std. err.: _meta_se
+        Study label: study
+
+Subgroup meta-analysis summary                      Number of studies =     18
+Random-effects model
+Method: DerSimonian–Laird 
+Group: design
+
+------------------------------------------------------------------------------
+             |  Proportion    Std. err.     z    P>|z|    [95% conf. interval]
+-------------+----------------------------------------------------------------
+          CS |    0.513040           .   30.82   0.000    0.464037    0.561919
+      Cohort |    0.496012           .    9.47   0.000    0.341407    0.651007
+-------------+----------------------------------------------------------------
+     Overall |    0.510048           .   32.14   0.000    0.463187    0.556822
+------------------------------------------------------------------------------
+
+Heterogeneity summary
+-----------------------------------------------------------------------------
+         Group |      df          Q   P > Q        tau2       % I2         H2
+---------------+-------------------------------------------------------------
+            CS |      14     198.56   0.000    0.033753      92.95      14.18
+        Cohort |       2      81.83   0.000    0.075007      97.56      40.92
+---------------+-------------------------------------------------------------
+       Overall |      17     289.55   0.000    0.037657      94.13      17.03
+-----------------------------------------------------------------------------
+Test of group differences: Q_b = chi2(1) = 0.04            Prob > Q_b = 0.840
+BETWEEN|prefrail|design|  0.04091047| 1|0.8397108403
+WITHIN|prefrail|design|1|  15| 1.07907e-34| 92.94937566
+WITHIN|prefrail|design|2|   3| 1.69904e-18| 97.55599614
+SUBGROUP|prefrail|region
+
+  Effect-size label: Freeman–Tukey's p
+        Effect size: _meta_es
+          Std. err.: _meta_se
+        Study label: study
+
+Subgroup meta-analysis summary                      Number of studies =     18
+Random-effects model
+Method: DerSimonian–Laird 
+Group: region
+
+------------------------------------------------------------------------------
+             |  Proportion    Std. err.     z    P>|z|    [95% conf. interval]
+-------------+----------------------------------------------------------------
+      Africa |    0.532585           .    9.73   0.000    0.374685    0.687231
+        Asia |    0.483188           .    5.95   0.000    0.249951    0.720357
+      Europe |    0.560373           .   25.63   0.000    0.497972    0.621838
+North Amer~a |    0.476027           .   20.96   0.000    0.407755    0.544750
+South Amer~a |    0.507504           .   45.03   0.000    0.474144    0.540831
+-------------+----------------------------------------------------------------
+     Overall |    0.510048           .   32.14   0.000    0.463187    0.556822
+------------------------------------------------------------------------------
+
+Heterogeneity summary
+-----------------------------------------------------------------------------
+         Group |      df          Q   P > Q        tau2       % I2         H2
+---------------+-------------------------------------------------------------
+        Africa |       1      14.64   0.000    0.048879      93.17      14.64
+          Asia |       2     123.60   0.000    0.183305      98.38      61.80
+        Europe |       4      28.99   0.000    0.016706      86.20       7.25
+ North America |       5      72.95   0.000    0.026393      93.15      14.59
+ South America |       1       0.00   0.998    0.000000       0.00       1.00
+---------------+-------------------------------------------------------------
+       Overall |      17     289.55   0.000    0.037657      94.13      17.03
+-----------------------------------------------------------------------------
+Test of group differences: Q_b = chi2(4) = 3.55            Prob > Q_b = 0.471
+BETWEEN|prefrail|region|  3.54575545| 4|0.4709553190
+WITHIN|prefrail|region|1|   2| .0001299907| 93.17029459
+WITHIN|prefrail|region|2|   3| 1.44635e-27| 98.38189676
+WITHIN|prefrail|region|3|   5| 7.85997e-06| 86.20137019
+WITHIN|prefrail|region|4|   6| 2.48993e-14| 93.14599628
+WITHIN|prefrail|region|5|   2|   .99755011|  0.00000000
+SUBGROUP|prefrail|size200
+
+  Effect-size label: Freeman–Tukey's p
+        Effect size: _meta_es
+          Std. err.: _meta_se
+        Study label: study
+
+Subgroup meta-analysis summary                      Number of studies =     18
+Random-effects model
+Method: DerSimonian–Laird 
+Group: size200
+
+------------------------------------------------------------------------------
+             |  Proportion    Std. err.     z    P>|z|    [95% conf. interval]
+-------------+----------------------------------------------------------------
+        <200 |    0.509295           .   36.12   0.000    0.468109    0.550419
+       >=200 |    0.511174           .   26.32   0.000    0.453549    0.568651
+-------------+----------------------------------------------------------------
+     Overall |    0.510048           .   32.14   0.000    0.463187    0.556822
+------------------------------------------------------------------------------
+
+Heterogeneity summary
+-----------------------------------------------------------------------------
+         Group |      df          Q   P > Q        tau2       % I2         H2
+---------------+-------------------------------------------------------------
+          <200 |       4       5.71   0.222    0.002604      29.90       1.43
+         >=200 |      12     283.05   0.000    0.042633      95.76      23.59
+---------------+-------------------------------------------------------------
+       Overall |      17     289.55   0.000    0.037657      94.13      17.03
+-----------------------------------------------------------------------------
+Test of group differences: Q_b = chi2(1) = 0.00            Prob > Q_b = 0.958
+BETWEEN|prefrail|size200|  0.00281721| 1|0.9576702150
+WITHIN|prefrail|size200|1|   5|   .22222689| 29.89531500
+WITHIN|prefrail|size200|2|  13| 1.68430e-53| 95.76050525
+HIGH_QUALITY|prefrail
+
+  Effect-size label: Freeman–Tukey's p
+        Effect size: _meta_es
+          Std. err.: _meta_se
+        Study label: study
+
+Meta-analysis summary                               Number of studies =     14
+Random-effects model                                Heterogeneity:
+Method: DerSimonian–Laird                                       tau2 =  0.0453
+                                                              I2 (%) =   95.48
+                                                                  H2 =   22.10
+
+         f(@): invftukey
+------------------------------------------------------------------------------
+             |  Proportion    Std. err.     z    P>|z|    [95% conf. interval]
+-------------+----------------------------------------------------------------
+    f(theta) |    0.515776           .   26.48   0.000    0.458303    0.573042
+------------------------------------------------------------------------------
+Test of homogeneity: Q = chi2(13) = 287.33                   Prob > Q = 0.0000
+LEAVE_ONE_OUT|prefrail
+
+  Effect-size label: Freeman–Tukey's p
+        Effect size: _meta_es
+          Std. err.: _meta_se
+        Study label: study
+
+Leave-one-out meta-analysis summary       Number of studies =     18
+Random-effects model
+Method: DerSimonian–Laird 
+
+--------------------------------------------------------------------
+        Omitted study |  Proportion    [95% conf. interval]  p-value
+----------------------+---------------------------------------------
+        Nakamura 2026 |    0.498485    0.454300    0.542681    0.000
+       Apornpong 2026 |    0.512304    0.462982    0.561507    0.000
+         Mbabazi 2026 |    0.513488    0.464172    0.562673    0.000
+Contreras Macías 2025 |    0.511681    0.460961    0.562281    0.000
+        Ruderman 2025 |    0.512932    0.462901    0.562835    0.000
+         Manyara 2025 |    0.504043    0.456162    0.551888    0.000
+          Sharma 2025 |    0.513488    0.462527    0.564310    0.000
+       Wiechmann 2024 |    0.510243    0.459718    0.560665    0.000
+    Zhabokritsky 2024 |    0.503041    0.455977    0.550078    0.000
+        Allavena 2023 |    0.502438    0.455941    0.548914    0.000
+          Araujo 2021 |    0.510197    0.461318    0.558980    0.000
+       Lellouche 2021 |    0.506520    0.458053    0.554927    0.000
+          Felker 2021 |    0.505552    0.456990    0.554062    0.000
+           Kelly 2019 |    0.518030    0.471863    0.564044    0.000
+         Hawkins 2018 |    0.511333    0.462437    0.560121    0.000
+            Paul 2018 |    0.513570    0.465134    0.561879    0.000
+            Ding 2017 |    0.524016    0.480884    0.566970    0.000
+          Brañas 2017 |    0.509470    0.460983    0.557869    0.000
+----------------------+---------------------------------------------
+           Proportion |    0.510048    0.463187    0.556822    0.000
+--------------------------------------------------------------------
+EGGER_TRANSFORMED|prefrail
+
+  Effect-size label: Freeman–Tukey's p
+        Effect size: _meta_es
+          Std. err.: _meta_se
+
+Regression-based Egger test for small-study effects
+Random-effects model
+Method: DerSimonian–Laird
+
+H0: beta1 = 0; no small-study effects
+            beta1 =      1.28
+      SE of beta1 =     2.699
+                z =      0.47
+       Prob > |z| =    0.6354
+EGGER_P|prefrail|transformed|0.6353632667
+
+  Effect-size label: Freeman–Tukey's p
+        Effect size: _meta_es
+          Std. err.: _meta_se
+              Model: Random effects
+             Method: DerSimonian–Laird
+file ../../../outputs/12.01 Brañas Revision/Figures/Supplementary Figure 2.pdf saved as PDF format
+EGGER_RAW|prefrail
+
+  Effect-size label: Effect size
+        Effect size: raw_prop
+          Std. err.: raw_se
+
+Regression-based Egger test for small-study effects
+Random-effects model
+Method: DerSimonian–Laird
+
+H0: beta1 = 0; no small-study effects
+            beta1 =      1.22
+      SE of beta1 =     2.736
+                z =      0.45
+       Prob > |z| =    0.6557
+EGGER_P|prefrail|raw|0.6556640111
+
+. 
+. * 7. Figure 4. Separate exploratory depression analyses from revised S4.
+. * Pool 1: adjusted OR per 1 SD, 3-5 frailty criteria vs 0-2.
+. * Pool 2: crude screening-positive vs screening-negative OR, 3-5 vs 0-2.
+. * Pool 3: crude screening-positive vs screening-negative OR, 1-5 vs 0.
+. * Pool 1 uses per-point aORs and SDs from S4. Zhan's original coefficient
+. * and SE take precedence over reconstructing them from the rounded aOR/CI.
+. * Nakamura's SD is stored before rounding (IQR 5 divided by 1.349).
+. * Pool 2 and 3 use the S4 cross-tabulations for Ding (adapted Zung >=20),
+. * Nakamura (PHQ-9 >=10), and Felker (mini-GDS >=1).
+. * Ding contributes to both crude pools, as shown by the two sets of S4 counts.
+. * Branas contributes the published crude OR 5.26 (1.83-15.10) to Pool 2.
+. * The Results identify S-GDS >6 as depressive symptoms (P=0.002), matching
+. * Table 1's univariate test. Table 1 shows <6 in the row label. We use the
+. * direction described in the Results and rerun Pool 2 without the study.
+. * Screening cutoffs and the outcome cutoffs are recorded separately here.
+. clear
+
+. input byte pool str20 study double(or_point ll_point ul_point sd source_beta source_se) ///
+>     int(case_pos case_neg ref_pos ref_neg)
+
+         pool                 study    or_point    ll_point    ul_point          sd  source_b~a   source_se  c
+> ase_pos  case_neg   ref_pos   ref_neg
+  1. 1 "Zhan 2026"      1.11 1.04 1.19 5.456029601 .104 .034   .   .   .   .
+  2. 1 "Nakamura 2026"  1.12 1.04 1.21 3.706449222 .    .      .   .   .   .
+  3. 1 "Paul 2018"      1.26 1.05 1.51 2.32        .    .      .   .   .   .
+  4. 2 "Brañas 2017"    5.26 1.83 15.10 .          .    .      .   .   .   .
+  5. 2 "Ding 2017"      .    .    .    .           .    .     13   8  80 244
+  6. 2 "Nakamura 2026"  .    .    .    .           .    .     11  15  20 273
+  7. 3 "Ding 2017"      .    .    .    .           .    .     59  59  34 193
+  8. 3 "Felker 2021"    .    .    .    .           .    .    148 190  50 119
+  9. 3 "Nakamura 2026"  .    .    .    .           .    .     31 219   0  69
+ 10. end
+
+. 
+. isid pool study
+
+. assert _N == 9
+
+. assert !missing(or_point, ll_point, ul_point, sd) & ///
+>     0 < ll_point & ll_point <= or_point & or_point <= ul_point & sd > 0 if pool == 1
+
+. assert !missing(case_pos, case_neg, ref_pos, ref_neg) & ///
+>     min(case_pos, case_neg, ref_pos, ref_neg) >= 0 if inlist(pool, 2, 3) & missing(or_point)
+
+. assert !missing(ll_point, ul_point) & 0 < ll_point & ///
+>     ll_point <= or_point & or_point <= ul_point if pool == 2 & !missing(or_point)
+
+. assert missing(source_beta) == missing(source_se) if pool == 1
+
+. assert source_se > 0 if !missing(source_se)
+
+. 
+. generate double log_or = ln(or_point) * sd if pool == 1
+(6 missing values generated)
+
+. generate double log_se = (ln(ul_point) - ln(ll_point)) * sd / (2 * invnormal(.975)) if pool == 1
+(6 missing values generated)
+
+. replace log_or = source_beta * sd if pool == 1 & !missing(source_beta)
+(1 real change made)
+
+. replace log_se = source_se * sd if pool == 1 & !missing(source_se)
+(1 real change made)
+
+. 
+. * Add 0.5 to all four cells of a table containing a zero cell.
+. generate double correction = 0.5 * (min(case_pos, case_neg, ref_pos, ref_neg) == 0) if pool > 1 & missing(or
+> _point)
+(4 missing values generated)
+
+. assert correction == 0.5 if pool == 3 & study == "Nakamura 2026"
+
+. assert correction == 0 if pool > 1 & missing(or_point) & !(pool == 3 & study == "Nakamura 2026")
+
+. replace log_or = ln((case_pos + correction) * (ref_neg + correction) / ///
+>     ((case_neg + correction) * (ref_pos + correction))) if pool > 1 & missing(or_point)
+(5 real changes made)
+
+. replace log_se = sqrt(1 / (case_pos + correction) + 1 / (case_neg + correction) + ///
+>     1 / (ref_pos + correction) + 1 / (ref_neg + correction)) if pool > 1 & missing(or_point)
+(5 real changes made)
+
+. replace log_or = ln(or_point) if pool == 2 & !missing(or_point)
+(1 real change made)
+
+. replace log_se = (ln(ul_point) - ln(ll_point)) / (2 * invnormal(.975)) if pool == 2 & !missing(or_point)
+(1 real change made)
+
+. assert !missing(log_or, log_se) & log_se > 0
+
+. 
+. label define pool_label 1 "Pool 1" 2 "Pool 2" 3 "Pool 3"
+
+. label values pool pool_label
+
+. generate double log_lci = log_or - invnormal(.975)*log_se
+
+. generate double log_uci = log_or + invnormal(.975)*log_se
+
+. replace log_lci = ln(ll_point) if pool == 2 & !missing(or_point)
+(1 real change made)
+
+. replace log_uci = ln(ul_point) if pool == 2 & !missing(or_point)
+(1 real change made)
+
+. metan log_or log_lci log_uci, random by(pool) nooverall nobetween eform nowarning ///
+>     label(namevar=study) effect("Odds ratio") ///
+>     forestplot(xlabel(.1 1 2 5 10 20) dp(2) plotregion(style(none)) ///
+>         xtitle("Odds ratio (log scale)", size(medsmall)) graphregion(color(white)))
+
+Studies included: 9
+Participants included: Unknown
+
+Meta-analysis pooling of aggregate data
+using the random-effects inverse-variance model
+with DerSimonian-Laird estimate of tau²
+
+--------------------------------------------------------------------
+Subgroup and study   | Odds ratio  [95% Conf. Interval]   % Weight
+---------------------+----------------------------------------------
+Pool 1               |
+Zhan 2026            |     1.764      1.226     2.537      29.21
+Nakamura 2026        |     1.522      1.150     2.015      49.05
+Paul 2018            |     1.709      1.122     2.606      21.74
+                     |
+Subgroup, DL         |     1.630      1.339     1.983     100.00
+---------------------+----------------------------------------------
+Pool 2               |
+Brañas 2017          |     5.260      1.830    15.100      27.04
+Ding 2017            |     4.956      1.983    12.390      35.86
+Nakamura 2026        |    10.010      4.066    24.641      37.10
+                     |
+Subgroup, DL         |     6.537      3.777    11.316     100.00
+---------------------+----------------------------------------------
+Pool 3               |
+Ding 2017            |     5.676      3.399     9.481      43.58
+Felker 2021          |     1.854      1.250     2.749      45.50
+Nakamura 2026        |    19.948      1.205   330.241      10.92
+                     |
+Subgroup, DL         |     3.913      1.365    11.218     100.00
+--------------------------------------------------------------------
+
+Tests of subgroup effect size = 1:
+Pool 1               z =   4.871  p = 0.000
+Pool 2               z =   6.707  p = 0.000
+Pool 3               z =   2.539  p = 0.011
+
+
+Cochran's Q statistics for heterogeneity
+(other heterogeneity measures are stored in matrix r(bystats))
+------------------------------------------------------------------
+Measure              |     Value      df      p-value       I²
+---------------------+--------------------------------------------
+Pool 1               |      0.46        2      0.795       0.0%
+Pool 2               |      1.37        2      0.503       0.0%
+Pool 3               |     13.35        2      0.001      85.0%
+------------------------------------------------------------------
+
+. graph export `"`figure_dir'/Fig.4.pdf"', as(pdf) replace
+file ../../../outputs/12.01 Brañas Revision/Figures/Fig.4.pdf saved as PDF format
+
+. 
+. * Pool estimates and sensitivity analyses.
+. meta set log_or log_se, studylabel(study)
+
+Meta-analysis setting information
+
+ Study information
+    No. of studies: 9
+       Study label: study
+        Study size: N/A
+
+       Effect size
+              Type: <generic>
+             Label: Effect size
+          Variable: log_or
+
+         Precision
+         Std. err.: log_se
+                CI: [_meta_cil, _meta_ciu]
+          CI level: 95%
+
+  Model and method
+             Model: Random effects
+            Method: REML
+
+. foreach group in 1 2 3 {
+  2.     quietly count if pool == `group'
+  3.     local expected = 3
+  4.     assert r(N) == `expected'
+  5. 
+.     meta summarize if pool == `group', random(dlaird) eform
+  6.     assert r(N) == `expected'
+  7.     display as result "Pool `group' (DL): k=" r(N) ", OR=" %6.3f exp(r(theta)) ///
+>         " (95% CI " %6.3f exp(r(ci_lb)) " to " %6.3f exp(r(ci_ub)) "), I2=" %6.2f r(I2) "%"
+  8. 
+.     * Check how wider small-sample intervals affect each exploratory pool.
+.     meta summarize if pool == `group', random(reml) se(khartung, truncated) eform
+  9.     display as result "Pool `group' (REML, truncated Knapp-Hartung): OR=" %6.3f exp(r(theta)) ///
+>         " (95% CI " %6.3f exp(r(ci_lb)) " to " %6.3f exp(r(ci_ub)) ")"
+ 10. }
+
+  Effect-size label: Effect size
+        Effect size: log_or
+          Std. err.: log_se
+        Study label: study
+
+Meta-analysis summary                     Number of studies =      3
+Random-effects model                      Heterogeneity:
+Method: DerSimonian–Laird                             tau2 =  0.0000
+                                                    I2 (%) =    0.00
+                                                        H2 =    1.00
+
+--------------------------------------------------------------------
+            Study |        exp(ES)    [95% conf. interval]  % weight
+------------------+-------------------------------------------------
+        Zhan 2026 |          1.764       1.226       2.537     29.21
+    Nakamura 2026 |          1.522       1.150       2.015     49.05
+        Paul 2018 |          1.709       1.122       2.606     21.74
+------------------+-------------------------------------------------
+       exp(theta) |          1.630       1.339       1.983
+--------------------------------------------------------------------
+Test of theta = 0: z = 4.87                      Prob > |z| = 0.0000
+Test of homogeneity: Q = chi2(2) = 0.46            Prob > Q = 0.7950
+Pool 1 (DL): k=3, OR= 1.630 (95% CI  1.339 to  1.983), I2=  0.00%
+
+  Effect-size label: Effect size
+        Effect size: log_or
+          Std. err.: log_se
+        Study label: study
+
+Meta-analysis summary                     Number of studies =      3
+Random-effects model                      Heterogeneity:
+Method: REML                                          tau2 =  0.0000
+SE adjustment: Truncated Knapp–Hartung              I2 (%) =    0.00
+                                                        H2 =    1.00
+
+--------------------------------------------------------------------
+            Study |        exp(ES)    [95% conf. interval]  % weight
+------------------+-------------------------------------------------
+        Zhan 2026 |          1.764       1.226       2.537     29.21
+    Nakamura 2026 |          1.522       1.150       2.015     49.05
+        Paul 2018 |          1.709       1.122       2.606     21.74
+------------------+-------------------------------------------------
+       exp(theta) |          1.630       1.059       2.509
+--------------------------------------------------------------------
+Test of theta = 0: t(2) = 4.87                   Prob > |t| = 0.0397
+Test of homogeneity: Q = chi2(2) = 0.46            Prob > Q = 0.7950
+Pool 1 (REML, truncated Knapp-Hartung): OR= 1.630 (95% CI  1.059 to  2.509)
+
+  Effect-size label: Effect size
+        Effect size: log_or
+          Std. err.: log_se
+        Study label: study
+
+Meta-analysis summary                     Number of studies =      3
+Random-effects model                      Heterogeneity:
+Method: DerSimonian–Laird                             tau2 =  0.0000
+                                                    I2 (%) =    0.00
+                                                        H2 =    1.00
+
+--------------------------------------------------------------------
+            Study |        exp(ES)    [95% conf. interval]  % weight
+------------------+-------------------------------------------------
+      Brañas 2017 |          5.260       1.831      15.109     27.04
+        Ding 2017 |          4.956       1.983      12.390     35.86
+    Nakamura 2026 |         10.010       4.066      24.641     37.10
+------------------+-------------------------------------------------
+       exp(theta) |          6.537       3.777      11.316
+--------------------------------------------------------------------
+Test of theta = 0: z = 6.71                      Prob > |z| = 0.0000
+Test of homogeneity: Q = chi2(2) = 1.37            Prob > Q = 0.5033
+Pool 2 (DL): k=3, OR= 6.537 (95% CI  3.777 to 11.316), I2=  0.00%
+
+  Effect-size label: Effect size
+        Effect size: log_or
+          Std. err.: log_se
+        Study label: study
+
+Meta-analysis summary                     Number of studies =      3
+Random-effects model                      Heterogeneity:
+Method: REML                                          tau2 =  0.0000
+SE adjustment: Truncated Knapp–Hartung              I2 (%) =    0.00
+                                                        H2 =    1.00
+
+--------------------------------------------------------------------
+            Study |        exp(ES)    [95% conf. interval]  % weight
+------------------+-------------------------------------------------
+      Brañas 2017 |          5.260       1.831      15.109     27.04
+        Ding 2017 |          4.956       1.983      12.390     35.86
+    Nakamura 2026 |         10.010       4.066      24.641     37.10
+------------------+-------------------------------------------------
+       exp(theta) |          6.537       1.960      21.802
+--------------------------------------------------------------------
+Test of theta = 0: t(2) = 6.71                   Prob > |t| = 0.0215
+Test of homogeneity: Q = chi2(2) = 1.37            Prob > Q = 0.5033
+Pool 2 (REML, truncated Knapp-Hartung): OR= 6.537 (95% CI  1.960 to 21.802)
+
+  Effect-size label: Effect size
+        Effect size: log_or
+          Std. err.: log_se
+        Study label: study
+
+Meta-analysis summary                     Number of studies =      3
+Random-effects model                      Heterogeneity:
+Method: DerSimonian–Laird                             tau2 =  0.5941
+                                                    I2 (%) =   85.02
+                                                        H2 =    6.67
+
+--------------------------------------------------------------------
+            Study |        exp(ES)    [95% conf. interval]  % weight
+------------------+-------------------------------------------------
+        Ding 2017 |          5.676       3.399       9.481     43.58
+      Felker 2021 |          1.854       1.250       2.749     45.50
+    Nakamura 2026 |         19.948       1.205     330.241     10.92
+------------------+-------------------------------------------------
+       exp(theta) |          3.913       1.365      11.218
+--------------------------------------------------------------------
+Test of theta = 0: z = 2.54                      Prob > |z| = 0.0111
+Test of homogeneity: Q = chi2(2) = 13.35           Prob > Q = 0.0013
+Pool 3 (DL): k=3, OR= 3.913 (95% CI  1.365 to 11.218), I2= 85.02%
+
+  Effect-size label: Effect size
+        Effect size: log_or
+          Std. err.: log_se
+        Study label: study
+
+Meta-analysis summary                     Number of studies =      3
+Random-effects model                      Heterogeneity:
+Method: REML                                          tau2 =  0.6073
+SE adjustment: Truncated Knapp–Hartung              I2 (%) =   85.29
+                                                        H2 =    6.80
+
+--------------------------------------------------------------------
+            Study |        exp(ES)    [95% conf. interval]  % weight
+------------------+-------------------------------------------------
+        Ding 2017 |          5.676       3.399       9.481     43.52
+      Felker 2021 |          1.854       1.250       2.749     45.41
+    Nakamura 2026 |         19.948       1.205     330.241     11.07
+------------------+-------------------------------------------------
+       exp(theta) |          3.925       0.367      42.014
+--------------------------------------------------------------------
+Test of theta = 0: t(2) = 2.48                   Prob > |t| = 0.1312
+Test of homogeneity: Q = chi2(2) = 13.35           Prob > Q = 0.0013
+Pool 3 (REML, truncated Knapp-Hartung): OR= 3.925 (95% CI  0.367 to 42.014)
+
+. 
+. display as result "POOL2_WITHOUT_BRANAS"
+POOL2_WITHOUT_BRANAS
+
+. meta summarize if pool == 2 & study != "Brañas 2017", random(dlaird) eform
+
+  Effect-size label: Effect size
+        Effect size: log_or
+          Std. err.: log_se
+        Study label: study
+
+Meta-analysis summary                     Number of studies =      2
+Random-effects model                      Heterogeneity:
+Method: DerSimonian–Laird                             tau2 =  0.0322
+                                                    I2 (%) =   13.02
+                                                        H2 =    1.15
+
+--------------------------------------------------------------------
+            Study |        exp(ES)    [95% conf. interval]  % weight
+------------------+-------------------------------------------------
+        Ding 2017 |          4.956       1.983      12.390     49.26
+    Nakamura 2026 |         10.010       4.066      24.641     50.74
+------------------+-------------------------------------------------
+       exp(theta) |          7.080       3.556      14.099
+--------------------------------------------------------------------
+Test of theta = 0: z = 5.57                      Prob > |z| = 0.0000
+Test of homogeneity: Q = chi2(1) = 1.15            Prob > Q = 0.2836
+
+. display as result "Pool 2 excluding Branas (DL): k=" r(N) ", OR=" %6.3f exp(r(theta)) ///
+>     " (95% CI " %6.3f exp(r(ci_lb)) " to " %6.3f exp(r(ci_ub)) "), I2=" %6.2f r(I2) "%"
+Pool 2 excluding Branas (DL): k=2, OR= 7.080 (95% CI  3.556 to 14.099), I2= 13.02%
+
+. 
+. display as result "Completed all analyses and exported five figures."
+Completed all analyses and exported five figures.
+
+. log close frailty_meta
+      name:  frailty_meta
+       log:  /Users/xuyuhan/Documents/Codex/2026-11-24/qi/work/branas-revision/stats/../../../outputs/12.01 Br
+> añas Revision/Analysis/Frailty meta-analysis with Branas.log
+  log type:  text
+ closed on:   1 Dec 2026, 17:48:56
+--------------------------------------------------------------------------------------------------------------
